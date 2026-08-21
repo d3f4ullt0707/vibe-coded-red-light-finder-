@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Red Light Finder</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --accent: #ef4444;
+    --accent2: #f97316;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+  }
+  .logo {
+    width: 42px; height: 42px; border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; font-weight: 800; color: #fff;
+    box-shadow: 0 4px 14px rgba(239,68,68,.4);
+  }
+  h1 { font-size: 20px; font-weight: 700; }
+  h1 small { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+  .wrap { flex: 1; display: flex; min-height: 0; }
+  .left {
+    width: 360px; padding: 16px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  }
+  .search-row { display: flex; gap: 8px; }
+  input[type=text] {
+    flex: 1; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--border); background: #0b1220;
+    color: var(--text); font-size: 14px; outline: none;
+  }
+  input[type=text]:focus { border-color: var(--accent2); }
+  button {
+    padding: 12px 16px; border: none; border-radius: 10px;
+    background: var(--accent); color: #fff; font-weight: 700;
+    cursor: pointer; font-size: 14px; transition: opacity .15s, transform .1s;
+  }
+  button:hover { opacity: .88; }
+  button:active { transform: scale(.97); }
+  button.secondary { background: var(--card); border: 1px solid var(--border); color: var(--text); }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px;
+  }
+  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
+  .stat { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .stat b { font-size: 18px; color: var(--accent2); }
+  .status { font-size: 13px; color: var(--muted); min-height: 20px; }
+  .spinner {
+    display: none; width: 16px; height: 16px; margin-left: 8px;
+    border: 2px solid var(--border); border-top-color: var(--accent2);
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .list { display: flex; flex-direction: column; gap: 8px; }
+  .item {
+    display: flex; align-items: center; gap: 10px;
+    background: #0b1220; border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; cursor: pointer;
+    transition: border-color .15s;
+  }
+  .item:hover { border-color: var(--accent2); }
+  .item .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--accent); flex-shrink: 0;
+    box-shadow: 0 0 8px rgba(239,68,68,.7);
+  }
+  .item .meta { min-width: 0; flex: 1; }
+  .item .name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .sub { font-size: 12px; color: var(--muted); }
+  .item .dist { font-size: 13px; color: var(--accent2); font-weight: 700; white-space: nowrap; }
+  .right { flex: 1; position: relative; min-width: 0; }
+  #map { position: absolute; inset: 0; background: #0b1220; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(80px);
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 18px; font-size: 14px; transition: transform .3s; z-index: 1000;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  footer { padding: 8px 20px; font-size: 12px; color: var(--muted); background: var(--card); border-top: 1px solid var(--border); }
+  a { color: var(--accent2); }
+  @media (max-width: 760px) {
+    .wrap { flex-direction: column; }
+    .left { width: 100%; max-height: 42vh; }
+    .right { flex: 1; min-height: 45vh; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">&#128128;</div>
+  <h1>Red Light Finder<small>Known red-light areas &amp; adult venues near you — live from OpenStreetMap</small></h1>
+</header>
+
+<div class="wrap">
+  <div class="left">
+    <div class="search-row">
+      <input type="text" id="place" placeholder="Enter city, area, or landmark..." autocomplete="off">
+      <button id="btnSearch">Search</button>
+    </div>
+    <button class="secondary" id="btnLocate">&#9673; Use my current location</button>
+
+    <div class="card">
+      <h2>Results</h2>
+      <div class="stat"><span>Red-light areas found</span><b id="count">0</b></div>
+      <div class="stat"><span>Search radius</span><b id="radius">0 m</b></div>
+      <div class="status" id="status">Enter a location to begin.</div>
+      <div class="spinner" id="spin"></div>
+    </div>
+
+    <div class="card">
+      <h2>Nearest red-light areas</h2>
+      <div class="list" id="list"><div class="status">—</div></div>
+    </div>
+  </div>
+  <div class="right"><div id="map"></div></div>
+</div>
+
+<footer>Data &copy; OpenStreetMap contributors &middot; No tracking, everything runs locally in your browser. <a href="#" id="reset">Reset</a></footer>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var map, userMarker, signalMarkers = [], defaultRadius = 1500, radius = defaultRadius;
+  var to=0, toastEl=document.getElementById("toast");
+
+  // ----------------------------- map setup -----------------------------
+  map = L.map("map").setView([20.5937, 78.9629], 5);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(to);
+    to = setTimeout(function(){ toastEl.classList.remove("show"); }, 2600);
+  }
+  function setStatus(t){ document.getElementById("status").textContent = t; }
+  function setCount(n){ document.getElementById("count").textContent = n; }
+  function setRadius(r){ document.getElementById("radius").textContent = r + " m"; }
+  function showSpinner(on){ document.getElementById("spin").style.display = on ? "inline-block" : "none"; }
+
+  // ----------------------------- geocode ------------------------------
+  function geocode(q){
+    var url = "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" + encodeURIComponent(q);
+    return fetch(url, { headers: { "Accept-Language": "en" } }).then(function(r){ return r.json(); });
+  }
+
+  // --------------------------- overpass query --------------------------
+  // Finds red-light districts / adult venues within radius.
+  // OSM tags: tourism=redlight (red-light district), shop=erotic,
+  //           amenity=stripclub, club=stripclub, amenity=brothel.
+  function querySignals(lat, lon, radiusM){
+    var around = "(around:" + Math.round(radiusM) + "," + lat + "," + lon + ")";
+    var q =
+      '[out:json][timeout:25];' +
+      '(node["tourism"="redlight"]' + around + ';' +
+      ' way["tourism"="redlight"]' + around + ';' +
+      ' relation["tourism"="redlight"]' + around + ';' +
+      ' node["shop"="erotic"]' + around + ';' +
+      ' way["shop"="erotic"]' + around + ';' +
+      ' node["amenity"="stripclub"]' + around + ';' +
+      ' node["club"="stripclub"]' + around + ';' +
+      ' node["amenity"="brothel"]' + around + ';' +
+      ' way["amenity"="brothel"]' + around + ';);' +
+      'out body center;';
+    var url = "https://overpass-api.de/api/interpreter?data=" + encodeURIComponent(q);
+    return fetch(url).then(function(r){ return r.json(); });
+  }
+
+  function toRad(d){ return d * Math.PI / 180; }
+  function haversine(a, b){
+    var R = 6371000;
+    var dLat = toRad(b[0]-a[0]), dLon = toRad(b[1]-a[1]);
+    var s = Math.sin(dLat/2)*Math.sin(dLat/2) +
+            Math.cos(toRad(a[0]))*Math.cos(toRad(b[0])) *
+            Math.sin(dLon/2)*Math.sin(dLon/2);
+    return 2 * R * Math.asin(Math.sqrt(s));
+  }
+
+  // --------------------------- render results ---------------------------
+  function elPos(e){
+    // nodes have lat/lon; ways/relations returned with "center" due to out center
+    if (e.type === "node") return [e.lat, e.lon];
+    if (e.center) return [e.center.lat, e.center.lon];
+    return null;
+  }
+  function elLabel(e, i){
+    if (e.tags && e.tags.name) return e.tags.name;
+    var kind = e.tags ? (e.tags["tourism"] || e.tags["shop"] || e.tags["amenity"] || e.tags["club"]) : "";
+    if (kind) return "Red-light area (" + kind + ")";
+    return "Red-light area #" + (i + 1);
+  }
+
+  function render(userPos, elements){
+    signalMarkers.forEach(function(m){ map.removeLayer(m); });
+    signalMarkers = [];
+
+    var items = elements.map(function(e){
+      var p = elPos(e);
+      if (!p) return null;
+      var d = haversine(userPos, p);
+      return { el: e, pos: p, dist: d };
+    }).filter(Boolean).sort(function(a,b){ return a.dist - b.dist; });
+
+    items.forEach(function(it){
+      var icon = L.divIcon({
+        className: "",
+        html: '<div style="width:14px;height:14px;border-radius:50%;background:#ef4444;'+
+              'box-shadow:0 0 10px rgba(239,68,68,.9);border:2px solid #fff"></div>',
+        iconSize: [14,14], iconAnchor: [7,7]
+      });
+      var m = L.marker(it.pos, { icon: icon })
+        .bindPopup('<b>&#128128; Red-light area</b><br>' + Math.round(it.dist) + ' m from you');
+      m.addTo(map);
+      signalMarkers.push(m);
+    });
+
+    setCount(items.length);
+    setRadius(radius);
+
+    var list = document.getElementById("list");
+    list.innerHTML = "";
+    if (items.length === 0){
+      list.innerHTML = '<div class="status">No red-light areas found nearby. This data comes from OpenStreetMap and may be sparse in some regions.</div>';
+      return;
+    }
+    items.slice(0, 50).forEach(function(it, i){
+      var name = elLabel(it.el, i);
+      var div = document.createElement("div");
+      div.className = "item";
+      div.innerHTML =
+        '<div class="dot"></div>' +
+        '<div class="meta"><div class="name">' + escapeHtml(name) + '</div>' +
+        '<div class="sub">Red-light district</div></div>' +
+        '<div class="dist">' + fmtDist(it.dist) + '</div>';
+      div.onclick = function(){
+        map.setView(it.pos, 16);
+        map.openPopup(signalMarkers[i].getPopup());
+      };
+      list.appendChild(div);
+    });
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function fmtDist(d){
+    return d < 1000 ? Math.round(d) + " m" : (d/1000).toFixed(1) + " km";
+  }
+
+  // ------------------------------ main flow ------------------------------
+  function runSearch(lat, lon, label){
+    setStatus("Searching within " + radius + " m...");
+    showSpinner(true);
+    map.setView([lat, lon], 14);
+    if (userMarker){ map.removeLayer(userMarker); }
+    userMarker = L.circleMarker([lat, lon], {
+      radius: 8, color: "#fff", weight: 2, fillColor: "#3b82f6", fillOpacity: .95
+    }).addTo(map);
+    userMarker.bindPopup("<b>You</b><br>" + label).openPopup();
+    L.circle([lat, lon], { radius: radius, color: "#3b82f6", dashArray: "4 6", weight: 1, fillOpacity: 0 }).addTo(map);
+
+    querySignals(lat, lon, radius).then(function(data){
+      showSpinner(false);
+      var elements = (data.elements || []).filter(function(e){ return e.type === "node" || e.type === "way" || e.type === "relation"; });
+      setStatus("Found " + elements.length + " red-light area(s) near " + label);
+      render([lat, lon], elements);
+    }).catch(function(err){
+      showSpinner(false);
+      setStatus("Search failed. Try again or reduce radius.");
+      toast("Overpass query failed: " + err.message);
+    });
+  }
+
+  function startAt(lat, lon, label){
+    radius = defaultRadius;
+    runSearch(lat, lon, label);
+  }
+
+  document.getElementById("btnSearch").onclick = function(){
+    var q = document.getElementById("place").value.trim();
+    if (!q){ toast("Type a location first."); return; }
+    setStatus("Looking up \u201c" + q + "\u201d...");
+    geocode(q).then(function(res){
+      if (!res || !res.length){ setStatus("Location not found."); toast("Could not find that place."); return; }
+      var r = res[0];
+      startAt(parseFloat(r.lat), parseFloat(r.lon), r.display_name.split(",")[0]);
+    }).catch(function(){ setStatus("Geocoding failed."); toast("Geocoding failed."); });
+  };
+  document.getElementById("place").addEventListener("keydown", function(e){
+    if (e.key === "Enter") document.getElementById("btnSearch").click();
+  });
+
+  document.getElementById("btnLocate").onclick = function(){
+    if (!navigator.geolocation){ toast("Geolocation not supported by this browser."); return; }
+    setStatus("Getting your location...");
+    navigator.geolocation.getCurrentPosition(function(pos){
+      startAt(pos.coords.latitude, pos.coords.longitude, "your location");
+    }, function(){ setStatus("Could not get location. Type an address instead."); toast("Location denied."); },
+      { enableHighAccuracy: true, timeout: 10000 });
+  };
+
+  document.getElementById("reset").onclick = function(e){
+    e.preventDefault();
+    map.setView([20.5937, 78.9629], 5);
+    document.getElementById("list").innerHTML = '<div class="status">—</div>';
+    setCount(0); setRadius(0);
+    setStatus("Enter a location to begin.");
+  };
+})();
+</script>
+</body>
+</html>
